@@ -24,7 +24,7 @@ export const DIAS_NOTIFICAR = 7;
 export const MAX_MOVIMENTOS = 200;
 
 export interface CfgSequencia {
-  /** Se preenchido, o formato vira PREFIXO + MES + NN em vez de NN + MES. */
+  /** Se preenchido, o formato vira PREFIXO + MES + NN (sem ano) em vez de NN + MES + AA. */
   prefixo: string;
   /** false = a linha e' numerada mas nao vira aviso. */
   notificar: boolean;
@@ -35,10 +35,19 @@ export function chaveCab(h: unknown): string {
   return String(h ?? '').trim().toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
-export function montarSeq(prefixo: string, n: number, mesNum: number): string {
+/**
+ * NN + MES + AA (05JAN27) desde 01/12/2026; AA = ano da DATA da linha. Sem o ano,
+ * o mesmo mes do ano seguinte repetia a sequencia na aba (o onEdit da planilha
+ * padrao P12 acha o lead por ela). A contagem ja' era por mes E ano (chave aaaamm
+ * da DATA); so' o texto nao mostrava. As antigas sem ano (05DEZ) seguem contando
+ * para o numero do mes: dezembro/2026 continua de 25DEZ para 26DEZ26.
+ * Mesmo formato do Apps Script "Sequencia Leads" (Sequencia.gs, `montarSeq`): os
+ * dois numeram as mesmas abas e precisam ler o que o outro escreveu.
+ */
+export function montarSeq(prefixo: string, n: number, mesNum: number, ano: string): string {
   const mes = MESES[mesNum - 1];
   const num = String(n).padStart(2, '0');
-  return prefixo ? prefixo + mes + num : num + mes;
+  return prefixo ? prefixo + mes + num : num + mes + ano.slice(-2);
 }
 
 const escaparRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -51,7 +60,7 @@ export function numeroDe(prefixo: string, v: unknown): number | null {
     const m = new RegExp(`^${escaparRegex(prefixo.toUpperCase())}[A-Z]{3}(\\d+)$`).exec(t);
     return m ? parseInt(m[1]!, 10) : null;
   }
-  const m = /^(\d{1,3})[A-Z]{3}$/.exec(t);
+  const m = /^(\d{1,3})[A-Z]{3}(?:\d{2})?$/.exec(t); // 05DEZ (antiga) ou 05DEZ26
   return m ? parseInt(m[1]!, 10) : null;
 }
 
@@ -143,7 +152,7 @@ export function planejarNumeracao(
 
   const celulas: PlanoNumeracao['celulas'] = [];
   const maxMes = new Map<string, number>();
-  const vazias: Array<{ i: number; mes: string; mesNum: number; k: string }> = [];
+  const vazias: Array<{ i: number; mes: string; mesNum: number; ano: string; k: string }> = [];
 
   for (let i = 1; i < linhas.length; i++) {
     const r = linhas[i]!;
@@ -158,7 +167,7 @@ export function planejarNumeracao(
       const n = numeroDe(cfg.prefixo, depois);
       if (n !== null) maxMes.set(mes, Math.max(maxMes.get(mes) ?? 0, n));
     } else {
-      vazias.push({ i, mes, mesNum: d.mesNum, k: chaveDeOrdem(r, cData, cHora) });
+      vazias.push({ i, mes, mesNum: d.mesNum, ano: d.ano, k: chaveDeOrdem(r, cData, cHora) });
     }
   }
 
@@ -169,7 +178,7 @@ export function planejarNumeracao(
   for (const v of vazias) {
     const n = (maxMes.get(v.mes) ?? 0) + 1;
     maxMes.set(v.mes, n);
-    const sequencia = montarSeq(cfg.prefixo, n, v.mesNum);
+    const sequencia = montarSeq(cfg.prefixo, n, v.mesNum, v.ano);
     celulas.push({ linha: v.i + 1, valor: sequencia });
 
     const dados: Record<string, string> = {};

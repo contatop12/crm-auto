@@ -131,18 +131,18 @@ describe('ligado', () => {
     const r = await rodarSequencia(env, AGORA);
 
     expect(r.planilhas).toEqual([{ cliente: 'Cliente A', numeradas: 1, consertadas: 0, movidas: 1, avisos: 1, formato: false }]);
-    expect(abas['DOC-A']!.map((l) => `${l[0]} ${l[3]}`)).toEqual(['SEQUENCIA NOME', '05NOV Ana', '04NOV Caio', '03NOV Davi']);
+    expect(abas['DOC-A']!.map((l) => `${l[0]} ${l[3]}`)).toEqual(['SEQUENCIA NOME', '05NOV26 Ana', '04NOV Caio', '03NOV Davi']);
     expect(pulseboard).toEqual([{
       cliente: 'Planilha DOC-A',
       planilhaId: 'DOC-A',
       aba: 'Geral',
       clienteChave: 'DOC-A|Geral',
       linha: 4,
-      sequencia: '05NOV',
-      dados: { SEQUENCIA: '05NOV', DATA: '12/11/2026', HORA: '09:00:00', NOME: 'Ana', TELEFONE: '5511988880001' },
+      sequencia: '05NOV26',
+      dados: { SEQUENCIA: '05NOV26', DATA: '12/11/2026', HORA: '09:00:00', NOME: 'Ana', TELEFONE: '5511988880001' },
     }]);
     expect(reserva).toEqual([]);
-    expect(avisos()).toEqual([{ sequencia: '05NOV', estado: 'enviado', tentativas: 1 }]);
+    expect(avisos()).toEqual([{ sequencia: '05NOV26', estado: 'enviado', tentativas: 1 }]);
   });
 
   test('a rodada seguinte nao numera nem avisa de novo', async () => {
@@ -163,7 +163,7 @@ describe('ligado', () => {
     abas['DOC-B'] = [CAB, ['', '12/11/2026', '09:00:00', 'Bia', '2']];
     await rodarSequencia(env, AGORA);
     expect(pulseboard.map((a) => a.cliente)).toEqual(['Libertad']);
-    expect(abas['DOC-B']![1]![0]).toBe('01NOV');
+    expect(abas['DOC-B']![1]![0]).toBe('01NOV26');
     expect(avisos()).toHaveLength(1);
   });
 
@@ -171,7 +171,7 @@ describe('ligado', () => {
     const { env } = cenario('ligado');
     abas['DOC-A'] = [CAB, ['', '01/10/2026', '09:00:00', 'Velho', '1']];
     await rodarSequencia(env, AGORA);
-    expect(abas['DOC-A']![1]![0]).toBe('01OUT');
+    expect(abas['DOC-A']![1]![0]).toBe('01OUT26');
     expect(pulseboard).toEqual([]);
   });
 
@@ -180,8 +180,8 @@ describe('ligado', () => {
     pulseboardNoAr = false;
     abas['DOC-A'] = [CAB, ['', '12/11/2026', '09:00:00', 'Ana', '1']];
     await rodarSequencia(env, AGORA);
-    expect(reserva.map((a) => a.sequencia)).toEqual(['01NOV']);
-    expect(avisos()).toEqual([{ sequencia: '01NOV', estado: 'reserva', tentativas: 1 }]);
+    expect(reserva.map((a) => a.sequencia)).toEqual(['01NOV26']);
+    expect(avisos()).toEqual([{ sequencia: '01NOV26', estado: 'reserva', tentativas: 1 }]);
   });
 
   test('as duas fora: a linha fica numerada e o aviso sai na rodada em que uma voltar', async () => {
@@ -190,45 +190,45 @@ describe('ligado', () => {
     reservaNoAr = false;
     abas['DOC-A'] = [CAB, ['', '12/11/2026', '09:00:00', 'Ana', '1']];
     await rodarSequencia(env, AGORA);
-    expect(abas['DOC-A']![1]![0]).toBe('01NOV');
-    expect(avisos()).toEqual([{ sequencia: '01NOV', estado: 'gravado', tentativas: 1 }]);
+    expect(abas['DOC-A']![1]![0]).toBe('01NOV26');
+    expect(avisos()).toEqual([{ sequencia: '01NOV26', estado: 'gravado', tentativas: 1 }]);
 
     pulseboardNoAr = true;
     await rodarSequencia(env, new Date(AGORA.getTime() + 60_000));
-    expect(pulseboard.map((a) => a.sequencia)).toEqual(['01NOV']);
-    expect(avisos()).toEqual([{ sequencia: '01NOV', estado: 'enviado', tentativas: 2 }]);
+    expect(pulseboard.map((a) => a.sequencia)).toEqual(['01NOV26']);
+    expect(avisos()).toEqual([{ sequencia: '01NOV26', estado: 'enviado', tentativas: 2 }]);
   });
 
   test('depois de 15 tentativas o aviso para de ser tentado', async () => {
     const { env, exec, avisos } = cenario('ligado');
     pulseboardNoAr = false;
     reservaNoAr = false;
-    abas['DOC-A'] = [CAB, ['01NOV', '12/11/2026', '09:00:00', 'Ana', '1']];
-    exec(`INSERT INTO sequencia_avisos (planilha_id, sequencia, estado, payload, tentativas) VALUES (1, '01NOV', 'gravado', '{}', 14)`);
+    abas['DOC-A'] = [CAB, ['01NOV26', '12/11/2026', '09:00:00', 'Ana', '1']];
+    exec(`INSERT INTO sequencia_avisos (planilha_id, sequencia, estado, payload, tentativas) VALUES (1, '01NOV26', 'gravado', '{}', 14)`);
     await rodarSequencia(env, AGORA);
-    expect(avisos()).toEqual([{ sequencia: '01NOV', estado: 'desistiu', tentativas: 15 }]);
+    expect(avisos()).toEqual([{ sequencia: '01NOV26', estado: 'desistiu', tentativas: 15 }]);
   });
 
   test('rodada que morreu depois de gravar a planilha: a seguinte manda o aviso que faltou', async () => {
     const { env, exec, avisos } = cenario('ligado');
-    abas['DOC-A'] = [CAB, ['01NOV', '12/11/2026', '09:00:00', 'Ana', '1']];
-    exec(`INSERT INTO sequencia_avisos (planilha_id, sequencia, estado, payload) VALUES (1, '01NOV', 'a_gravar', '{"sequencia":"01NOV"}')`);
+    abas['DOC-A'] = [CAB, ['01NOV26', '12/11/2026', '09:00:00', 'Ana', '1']];
+    exec(`INSERT INTO sequencia_avisos (planilha_id, sequencia, estado, payload) VALUES (1, '01NOV26', 'a_gravar', '{"sequencia":"01NOV26"}')`);
     await rodarSequencia(env, AGORA);
     // conferido nesta rodada, enviado na proxima (o reenvio abre a rodada)
-    expect(avisos()).toEqual([{ sequencia: '01NOV', estado: 'gravado', tentativas: 0 }]);
+    expect(avisos()).toEqual([{ sequencia: '01NOV26', estado: 'gravado', tentativas: 0 }]);
     await rodarSequencia(env, new Date(AGORA.getTime() + 60_000));
-    expect(pulseboard).toEqual([{ sequencia: '01NOV' }]);
-    expect(avisos()).toEqual([{ sequencia: '01NOV', estado: 'enviado', tentativas: 1 }]);
+    expect(pulseboard).toEqual([{ sequencia: '01NOV26' }]);
+    expect(avisos()).toEqual([{ sequencia: '01NOV26', estado: 'enviado', tentativas: 1 }]);
   });
 
   test('rodada que morreu antes de gravar: a linha e numerada de novo e avisa uma vez so', async () => {
     const { env, exec, avisos } = cenario('ligado');
     abas['DOC-A'] = [CAB, ['', '12/11/2026', '09:00:00', 'Ana', '1']];
-    exec(`INSERT INTO sequencia_avisos (planilha_id, sequencia, estado, payload) VALUES (1, '01NOV', 'a_gravar', '{}')`);
+    exec(`INSERT INTO sequencia_avisos (planilha_id, sequencia, estado, payload) VALUES (1, '01NOV26', 'a_gravar', '{}')`);
     await rodarSequencia(env, AGORA);
-    expect(abas['DOC-A']![1]![0]).toBe('01NOV');
+    expect(abas['DOC-A']![1]![0]).toBe('01NOV26');
     expect(pulseboard).toHaveLength(1);
-    expect(avisos()).toEqual([{ sequencia: '01NOV', estado: 'enviado', tentativas: 1 }]);
+    expect(avisos()).toEqual([{ sequencia: '01NOV26', estado: 'enviado', tentativas: 1 }]);
   });
 
   test('planilha fora do ar nao segura as outras, e volta sozinha', async () => {
@@ -240,13 +240,13 @@ describe('ligado', () => {
     foraDoAr.add('DOC-A');
     const r = await rodarSequencia(env, AGORA);
     expect(r.planilhas[0]!.erro).toMatch(/503/);
-    expect(abas['DOC-B']![1]![0]).toBe('01NOV');
+    expect(abas['DOC-B']![1]![0]).toBe('01NOV26');
     const estado = () => consultar<{ erros_seguidos: number; erro: string | null }>('SELECT erros_seguidos, erro FROM sequencia_planilhas WHERE id = 1')[0]!;
     expect(estado().erros_seguidos).toBe(1);
 
     foraDoAr.clear();
     await rodarSequencia(env, new Date(AGORA.getTime() + 60_000));
-    expect(abas['DOC-A']![1]![0]).toBe('01NOV');
+    expect(abas['DOC-A']![1]![0]).toBe('01NOV26');
     expect(estado()).toEqual({ erros_seguidos: 0, erro: null });
   });
 
@@ -270,7 +270,7 @@ describe('ligado', () => {
       ['', '12/11/2026', '09:00:00', 'Ana', '1'],
     ];
     await rodarSequencia(env, AGORA);
-    expect(abas['DOC-A']!.map((l) => l[0])).toEqual(['SEQUENCIA', '04NOV', '05NOV']);
+    expect(abas['DOC-A']!.map((l) => l[0])).toEqual(['SEQUENCIA', '04NOV', '05NOV26']);
     expect(estrutura).toEqual([]);
   });
 
@@ -323,7 +323,7 @@ describe('ligado', () => {
     // a trava vence sozinha se a rodada que a pegou morreu
     const depois = await rodarSequencia(env, new Date('2026-11-12T13:04:00Z'));
     expect(depois.rodou).toBe(true);
-    expect(abas['DOC-A']![1]![0]).toBe('01NOV');
+    expect(abas['DOC-A']![1]![0]).toBe('01NOV26');
   });
 });
 
@@ -340,7 +340,7 @@ describe('sombra', () => {
     expect(abas['DOC-A']![2]).toEqual(['', '12/11/2026', '09:00:00', 'Ana', '1']);
     expect(estrutura).toEqual([]);
     expect(pulseboard).toEqual([]);
-    expect(avisos()).toEqual([{ sequencia: '05NOV', estado: 'sombra', tentativas: 0 }]);
+    expect(avisos()).toEqual([{ sequencia: '05NOV26', estado: 'sombra', tentativas: 0 }]);
 
     // outra rodada antes de o Apps Script numerar nao repete o registro
     await rodarSequencia(env, new Date(AGORA.getTime() + 60_000));
@@ -351,18 +351,18 @@ describe('sombra', () => {
     const { env, avisos } = cenario('sombra');
     abas['DOC-A'] = [CAB, ['', '12/11/2026', '09:00:00', 'Ana', '1']];
     await rodarSequencia(env, AGORA);
-    abas['DOC-A']![1]![0] = '01NOV';
+    abas['DOC-A']![1]![0] = '01NOV26';
     await rodarSequencia(env, new Date(AGORA.getTime() + 60_000));
-    expect(avisos()).toEqual([{ sequencia: '01NOV', estado: 'sombra_ok', tentativas: 0 }]);
+    expect(avisos()).toEqual([{ sequencia: '01NOV26', estado: 'sombra_ok', tentativas: 0 }]);
   });
 
   test('o Apps Script deu o numero a outro lead: diverge', async () => {
     const { env, avisos } = cenario('sombra');
     abas['DOC-A'] = [CAB, ['', '12/11/2026', '09:00:00', 'Ana', '1']];
     await rodarSequencia(env, AGORA);
-    abas['DOC-A'] = [CAB, ['02NOV', '12/11/2026', '09:00:00', 'Ana', '1'], ['01NOV', '12/11/2026', '08:59:00', 'Bia', '2']];
+    abas['DOC-A'] = [CAB, ['02NOV26', '12/11/2026', '09:00:00', 'Ana', '1'], ['01NOV26', '12/11/2026', '08:59:00', 'Bia', '2']];
     await rodarSequencia(env, new Date(AGORA.getTime() + 60_000));
-    expect(avisos()).toEqual([{ sequencia: '01NOV', estado: 'sombra_diverge', tentativas: 0 }]);
+    expect(avisos()).toEqual([{ sequencia: '01NOV26', estado: 'sombra_diverge', tentativas: 0 }]);
   });
 });
 
@@ -371,7 +371,7 @@ test('trocar o modo vale na rodada seguinte', async () => {
   abas['DOC-A'] = [CAB, ['', '12/11/2026', '09:00:00', 'Ana', '1']];
   await gravarModo(env.DB, 'ligado');
   await rodarSequencia(env, AGORA);
-  expect(abas['DOC-A']![1]![0]).toBe('01NOV');
+  expect(abas['DOC-A']![1]![0]).toBe('01NOV26');
 });
 
 test('o corpo dos avisos some depois de 30 dias', async () => {

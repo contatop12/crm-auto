@@ -12,15 +12,18 @@ describe('formato da sequencia', () => {
     expect(chaveCab(' Sequência ')).toBe('SEQUENCIA');
   });
 
-  test('NN + MES, e PREFIXO + MES + NN quando ha prefixo', () => {
-    expect(montarSeq('', 7, 11)).toBe('07NOV');
-    expect(montarSeq('', 123, 1)).toBe('123JAN');
-    expect(montarSeq('PL', 7, 11)).toBe('PLNOV07');
+  test('NN + MES + AA, e PREFIXO + MES + NN (sem ano) quando ha prefixo', () => {
+    expect(montarSeq('', 7, 11, '2026')).toBe('07NOV26');
+    expect(montarSeq('', 123, 1, '2027')).toBe('123JAN27');
+    expect(montarSeq('PL', 7, 11, '2026')).toBe('PLNOV07');
   });
 
   test('le o numero de uma sequencia escrita e recusa o que nao e sequencia', () => {
     expect(numeroDe('', '07NOV')).toBe(7);
+    expect(numeroDe('', '07NOV26')).toBe(7);
+    expect(numeroDe('', ' 103out26 ')).toBe(103);
     expect(numeroDe('', ' 103out ')).toBe(103);
+    expect(numeroDe('', '07NOV2026')).toBeNull();
     expect(numeroDe('', 'NOV07')).toBeNull();
     expect(numeroDe('', '')).toBeNull();
     expect(numeroDe('PL', 'PLNOV07')).toBe(7);
@@ -32,6 +35,7 @@ describe('formato da sequencia', () => {
     expect(normSeq('', '22ago.')).toBe('22AGO');
     expect(normSeq('', '7set')).toBe('07SET');
     expect(normSeq('', '07NOV')).toBe('07NOV');
+    expect(normSeq('', '07nov26')).toBe('07NOV26');
     expect(normSeq('', '  ')).toBe('');
   });
 });
@@ -69,10 +73,26 @@ describe('planejarNumeracao', () => {
     ], '20261104');
     if ('motivo' in plano) throw new Error(plano.motivo);
     expect(plano.novas.map((n) => [n.linha, n.sequencia, n.dados.NOME])).toEqual([
-      [3, '06NOV', 'Ana'],
-      [2, '07NOV', 'Bia'],
+      [3, '06NOV26', 'Ana'],
+      [2, '07NOV26', 'Bia'],
     ]);
-    expect(plano.celulas).toEqual([{ linha: 3, valor: '06NOV' }, { linha: 2, valor: '07NOV' }]);
+    expect(plano.celulas).toEqual([{ linha: 3, valor: '06NOV26' }, { linha: 2, valor: '07NOV26' }]);
+  });
+
+  test('ano novo: antigas sem ano contam no mes; o mesmo mes de outro ano recomeca em 01', () => {
+    const plano = planejarNumeracao(CFG, [
+      CAB,
+      ['', '03/01/2027', '10:00:00', 'Jan27b', ''],
+      ['', '02/01/2027', '10:00:00', 'Jan27a', ''],
+      ['', '01/12/2026', '09:00:00', 'Dez A', ''],
+      ['26DEZ26', '01/12/2026', '08:50:00', 'escrita pelo Apps Script', ''],
+      ['25DEZ', '01/12/2026', '08:30:00', 'antiga sem ano', ''],
+      ['24DEZ', '01/12/2026', '08:00:00', 'antiga sem ano', ''],
+      ['03JAN', '10/01/2026', '10:00:00', 'jan/2026', ''],
+    ], '20261124');
+    if ('motivo' in plano) throw new Error(plano.motivo);
+    expect(plano.novas.map((n) => n.sequencia)).toEqual(['27DEZ26', '01JAN27', '02JAN27']);
+    expect(plano.celulas.map((c) => c.valor)).toEqual(['27DEZ26', '01JAN27', '02JAN27']);
   });
 
   test('cada mes tem a sua contagem, e o mes sem numero comeca em 01', () => {
@@ -83,7 +103,7 @@ describe('planejarNumeracao', () => {
       ['41NOV', '29/11/2026', '10:00:00', 'Gil', ''],
     ], '20261101');
     if ('motivo' in plano) throw new Error(plano.motivo);
-    expect(plano.novas.map((n) => n.sequencia)).toEqual(['42NOV', '01DEZ']);
+    expect(plano.novas.map((n) => n.sequencia)).toEqual(['42NOV26', '01DEZ26']);
   });
 
   test('buraco na numeracao nao e fechado', () => {
@@ -94,7 +114,7 @@ describe('planejarNumeracao', () => {
       ['03NOV', '03/11/2026', '10:00:00', 'Davi', ''],
     ], '20261104');
     if ('motivo' in plano) throw new Error(plano.motivo);
-    expect(plano.novas[0]!.sequencia).toBe('10NOV');
+    expect(plano.novas[0]!.sequencia).toBe('10NOV26');
   });
 
   test('o aviso leva a linha como a aba mostra, mais a sequencia nova', () => {
@@ -105,11 +125,11 @@ describe('planejarNumeracao', () => {
     if ('motivo' in plano) throw new Error(plano.motivo);
     expect(plano.novas[0]).toEqual({
       linha: 2,
-      sequencia: '01NOV',
+      sequencia: '01NOV26',
       avisar: true,
       dados: {
         'SEQUÊNCIA': '', DATA: '11/11/2026', HORA: '15:00:00', NOME: 'Bia', TELEFONE: '5511988880002',
-        SEQUENCIA: '01NOV',
+        SEQUENCIA: '01NOV26',
       },
     });
   });
@@ -118,7 +138,7 @@ describe('planejarNumeracao', () => {
     const linhas = [CAB, ['', '01/10/2026', '15:00:00', 'Velho', ''], ['', '11/11/2026', '15:00:00', 'Novo', '']];
     const plano = planejarNumeracao(CFG, linhas, '20261104');
     if ('motivo' in plano) throw new Error(plano.motivo);
-    expect(plano.novas.map((n) => [n.sequencia, n.avisar])).toEqual([['01OUT', false], ['01NOV', true]]);
+    expect(plano.novas.map((n) => [n.sequencia, n.avisar])).toEqual([['01OUT26', false], ['01NOV26', true]]);
 
     const mudo = planejarNumeracao({ prefixo: '', notificar: false }, linhas, '20261104');
     if ('motivo' in mudo) throw new Error(mudo.motivo);
@@ -132,7 +152,7 @@ describe('planejarNumeracao', () => {
       ['22 de ago.', '22/08/2026', '10:00:00', 'Antigo', ''],
     ], '20261104');
     if ('motivo' in plano) throw new Error(plano.motivo);
-    expect(plano.celulas).toEqual([{ linha: 3, valor: '22AGO' }, { linha: 2, valor: '23AGO' }]);
+    expect(plano.celulas).toEqual([{ linha: 3, valor: '22AGO' }, { linha: 2, valor: '23AGO26' }]);
   });
 
   test('linha sem data fica como esta; aba ja numerada nao gera escrita', () => {
@@ -150,8 +170,8 @@ describe('planejarNumeracao', () => {
   test('linha curta (celulas vazias no fim cortadas pelo Sheets) e numerada', () => {
     const plano = planejarNumeracao(CFG, [['DATA', 'NOME', 'SEQUENCIA'], ['11/11/2026', 'Ana']], '20261104');
     if ('motivo' in plano) throw new Error(plano.motivo);
-    expect(plano.celulas).toEqual([{ linha: 2, valor: '01NOV' }]);
-    expect(plano.novas[0]!.dados).toEqual({ DATA: '11/11/2026', NOME: 'Ana', SEQUENCIA: '01NOV' });
+    expect(plano.celulas).toEqual([{ linha: 2, valor: '01NOV26' }]);
+    expect(plano.novas[0]!.dados).toEqual({ DATA: '11/11/2026', NOME: 'Ana', SEQUENCIA: '01NOV26' });
   });
 
   test('sem DATA ou sem SEQUENCIA diz o motivo', () => {
