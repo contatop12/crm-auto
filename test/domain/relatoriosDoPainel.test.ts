@@ -138,8 +138,14 @@ describe('variacao e numeros-chave', () => {
 
   test('com a medicao do CRM, a primeira resposta e a mediana no expediente, nao a media do Chatwoot', () => {
     const k = tileResposta({ respostas });
-    expect(k).toMatchObject({ rotulo: 'Resposta no expediente', valor: '18 min', apoio: '41% em até 15 min · fora dele, 23 h 3 min' });
+    expect(k).toMatchObject({ rotulo: '1ª resposta', valor: '18 min', apoio: 'no expediente · 41% em até 15 min · fora, 23 h 3 min' });
     expect(k.var).toMatchObject({ texto: '−50%', bom: true });
+  });
+
+  test('enquanto o CRM carrega nao diz que falta CRM, e o cartao de leads ja ocupa o lugar', () => {
+    const k = j(R.kpis({ resumo, temCrm: false, crmCarregando: true, comparar: true }));
+    expect(k[0]).toMatchObject({ id: 'leads', valor: '…', var: null });
+    expect(k.find((x: any) => x.id === 'conversas').apoio).toBe('no Chatwoot');
   });
 
   test('enquanto a medicao carrega nao pisca o numero do Chatwoot', () => {
@@ -152,7 +158,7 @@ describe('variacao e numeros-chave', () => {
 
   test('so leads fora do expediente, mais da metade sem resposta, e nenhum lead', () => {
     const com = (expediente: object, fora: object, todos: object) => tileResposta({ respostas: { ...respostas, anterior: null, atual: { todos, expediente, fora } } });
-    expect(com(faixa(0, null, null), faixa(3, 600, 1), faixa(3, 600, 1))).toMatchObject({ rotulo: 'Resposta fora do expediente', valor: '10 min' });
+    expect(com(faixa(0, null, null), faixa(3, 600, 1), faixa(3, 600, 1))).toMatchObject({ valor: '10 min', apoio: 'fora do expediente · 100% em até 15 min' });
     expect(com(faixa(3, null, 0.1, 2), faixa(0, null, null), faixa(3, null, 0.1, 2))).toMatchObject({ valor: 'Sem resposta', apoio: 'mais da metade dos leads' });
     expect(com(faixa(0, null, null), faixa(0, null, null), faixa(0, null, null))).toMatchObject({ valor: '–', apoio: 'nenhum lead novo no período' });
   });
@@ -164,7 +170,7 @@ describe('variacao e numeros-chave', () => {
 
   test('cliente sem medicao ainda fica com a media do Chatwoot, dita como ela e', () => {
     const k = tileResposta({ respostas: { cliente: true, desde: null } });
-    expect(k).toMatchObject({ rotulo: 'Primeira resposta', apoio: 'média do Chatwoot; conta automática, noite e fim de semana' });
+    expect(k).toMatchObject({ rotulo: '1ª resposta', apoio: 'média do Chatwoot; conta automática, noite e fim de semana' });
   });
 
   test('conversao do topo ao fim vem do funil reaproveitado', () => {

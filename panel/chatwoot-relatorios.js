@@ -310,10 +310,10 @@
    */
   function kpiResposta(c, r, a, chip) {
     var q = c.respostas;
-    if (q === 'carregando') return { id: 'resposta', rotulo: 'Resposta no expediente', valor: '…', apoio: '', var: null };
+    if (q === 'carregando') return { id: 'resposta', rotulo: '1ª resposta', valor: '…', apoio: '', var: null };
     if (!q || !q.cliente || !q.desde || !q.atual) {
       return {
-        id: 'resposta', rotulo: 'Primeira resposta', valor: r.avg_first_response_time != null ? dur(r.avg_first_response_time) : '–',
+        id: 'resposta', rotulo: '1ª resposta', valor: r.avg_first_response_time != null ? dur(r.avg_first_response_time) : '–',
         apoio: 'média do Chatwoot; conta automática, noite e fim de semana',
         var: chip(r.avg_first_response_time != null ? num(r.avg_first_response_time) : null, a && a.avg_first_response_time != null ? num(a.avg_first_response_time) : null, true),
         dica: 'Média corrida do Chatwoot até a primeira mensagem enviada, inclusive a automática.',
@@ -327,8 +327,8 @@
     if (!f.leads) apoio = 'nenhum lead novo no período';
     else if (f.mediana == null) apoio = 'mais da metade dos leads';
     else {
-      apoio = pct(f.ate15min) + ' em até 15 min';
-      if (noExp && q.atual.fora.mediana != null) apoio += ' · fora dele, ' + dur(q.atual.fora.mediana);
+      apoio = (noExp ? 'no expediente · ' : 'fora do expediente · ') + pct(f.ate15min) + ' em até 15 min';
+      if (noExp && q.atual.fora.mediana != null) apoio += ' · fora, ' + dur(q.atual.fora.mediana);
     }
     if (c.contaToda) apoio += ' · conta toda';
     if (c.inicio && q.desde > c.inicio + (c.dias || 1) * 8640) {
@@ -336,7 +336,7 @@
       apoio += ' · medido desde ' + ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2);
     }
     return {
-      id: 'resposta', rotulo: noExp ? 'Resposta no expediente' : 'Resposta fora do expediente',
+      id: 'resposta', rotulo: '1ª resposta',
       valor: f.mediana != null ? dur(f.mediana) : f.leads ? 'Sem resposta' : '–', apoio: apoio,
       var: f.mediana != null && antes && antes.mediana != null ? chip(f.mediana, antes.mediana, true) : null,
       dica: 'Metade dos leads que chegaram de segunda a sexta, das 8h às 18h, recebeu a primeira resposta da equipe em até esse tempo. Mensagem automática não conta.',
@@ -351,6 +351,8 @@
     var chip = function (x, y, inv) {
       return c.comparar ? variacao(x, y, inv) : null;
     };
+    // O lugar dos leads fica guardado: o CRM chega depois do resumo e empurrava a fila toda.
+    if (c.crmCarregando) lista.push({ id: 'leads', rotulo: 'Leads novos', valor: '…', apoio: '', var: null });
     if (c.temCrm && c.leads) {
       lista.push({
         id: 'leads', rotulo: 'Leads novos', valor: n(c.leads.total),
@@ -362,7 +364,7 @@
     if (r) {
       lista.push({
         id: 'conversas', rotulo: 'Conversas novas', valor: n(r.conversations_count),
-        apoio: c.temCrm ? 'no Chatwoot' : 'sem CRM ligado: use como leads',
+        apoio: c.temCrm || c.crmCarregando || c.crmFalhou ? 'no Chatwoot' : 'sem CRM ligado: use como leads',
         var: chip(num(r.conversations_count), a ? num(a.conversations_count) : null),
         dica: 'Conversas abertas no período', serie: c.series && c.series.conversas,
       });
@@ -1433,6 +1435,8 @@
       respostas: pronto(d.respostas) || (d.respostas.s === 'c' ? 'carregando' : null),
     };
     m.temCrm = !!m.leads;
+    m.crmCarregando = !m.leads && !m.origemBruta && d.origem.s === 'c';
+    m.crmFalhou = !m.leads && !m.origemBruta && d.origem.s === 'erro';
     var serie = function (bloco) {
       var p = pronto(bloco);
       return p ? alinhar(serieDiaria(p, tz), dias) : null;
@@ -1696,12 +1700,13 @@
 
   function cartaoLeadsPorDia(m) {
     var f = m.ctx.f;
+    if (m.crmCarregando && estado.serie !== 'conversas') return cartao('Leads por dia', 'Registrados pelo CRM', carregando());
     var tem = m.temCrm;
     var alvo = estado.serie === 'conversas' || !tem ? 'conversas' : 'leads';
     var controles = tem ? seg('serie', { leads: 'Leads', conversas: 'Conversas' }, alvo) : '';
     var s = m.s;
     var titulo = alvo === 'leads' ? 'Leads por dia' : 'Conversas novas por dia';
-    var desc = alvo === 'leads' ? 'Registrados pelo CRM' : tem ? 'Abertas no Chatwoot' : 'Sem CRM ligado: as conversas novas fazem o papel de leads';
+    var desc = alvo === 'leads' ? 'Registrados pelo CRM' : tem || m.crmFalhou ? 'Abertas no Chatwoot' : 'Sem CRM ligado: as conversas novas fazem o papel de leads';
     if (alvo === 'leads') {
       if (!m.leads) return cartao(titulo, desc, carregando(), controles);
       return cartao(titulo, desc, legenda([{ nome: 'Google', cor: COR.google }, { nome: 'Meta', cor: COR.meta }, { nome: 'Sem anúncio', cor: COR.direto }]) +
@@ -1842,7 +1847,7 @@
       lista.push({ id: 'sematendente', nivel: 'info', titulo: 'Ninguém atribui conversas nesta conta', detalhe: n(num(m.agora.open)) + ' abertas, nenhuma com atendente', visao: 'atendentes' });
     }
     var criticos = !m.agora || !m.funil;
-    var kp = kpis({ resumo: m.resumo, temCrm: m.temCrm, leads: m.leads, leadsAnt: m.leadsAnt, funil: m.funil, funilAnt: m.funilAnt, comparar: f.comparar, series: m.s, respostas: m.respostas, contaToda: !!(f.atendente || (!f.caixa && (f.etiqueta || f.time))), inicio: m.ctx.p.since, dias: m.ctx.p.dias });
+    var kp = kpis({ resumo: m.resumo, temCrm: m.temCrm, crmCarregando: m.crmCarregando, crmFalhou: m.crmFalhou, leads: m.leads, leadsAnt: m.leadsAnt, funil: m.funil, funilAnt: m.funilAnt, comparar: f.comparar, series: m.s, respostas: m.respostas, contaToda: !!(f.atendente || (!f.caixa && (f.etiqueta || f.time))), inicio: m.ctx.p.since, dias: m.ctx.p.dias });
     var kpisHtml = kp.length ? htmlKpis(kp) : carregando();
     var erros = ['resumo', 'agora'].filter(function (k) { return d[k].s === 'erro' && !pronto(d[k]); });
     var avisoErro = erros.length ? '<div style="margin-bottom:12px">' + htmlVazio('Parte dos números não carregou', 'O Chatwoot não respondeu a tudo. Atualize a página para tentar de novo.') + '</div>' : '';
