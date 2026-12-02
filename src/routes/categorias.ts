@@ -4,6 +4,7 @@ import type { Env } from '../env';
 import { avisarScriptQuebrado } from '../pipelines/avisosChatwoot';
 import type { ProblemaDoScript } from '../domain/versaoChatwoot';
 import { agregarOrigem, type LinhaDeLead } from '../domain/relatorioOrigem';
+import { resumirRespostas, type LinhaDeResposta } from '../domain/primeiraResposta';
 
 /**
  * Categorias de etiquetas do Chatwoot, consumidas pelo script injetado no painel
@@ -106,19 +107,70 @@ function nomeValido(v: unknown): string | null {
 const MAX_LEADS_DO_PERIODO = 20000;
 const MAX_DIAS = 400;
 
-categorias.get('/:conta{[0-9]+}/origem', async (c) => {
-  const conta = contaDe(c);
-  const r = await exigir(c, conta);
-  if ('erro' in r) return r.erro;
-
+/** since/until (segundos) e fuso do pedido, ou a resposta de erro. */
+function periodoDoPedido(c: Ctx): { since: number; until: number; tz: number } | { erro: Response } {
   const since = Number(c.req.query('since'));
   const until = Number(c.req.query('until'));
   const tzBruto = c.req.query('tz');
   const tz = tzBruto === undefined ? -3 : Number(tzBruto);
   if (!Number.isInteger(since) || !Number.isInteger(until) || since <= 0 || until <= since || until - since > MAX_DIAS * 86400) {
-    return c.json({ erro: 'periodo_invalido' }, 400);
+    return { erro: c.json({ erro: 'periodo_invalido' }, 400) };
   }
-  if (!Number.isInteger(tz) || tz < -14 || tz > 14) return c.json({ erro: 'fuso_invalido' }, 400);
+  if (!Number.isInteger(tz) || tz < -14 || tz > 14) return { erro: c.json({ erro: 'fuso_invalido' }, 400) };
+  return { since, until, tz };
+}
+
+// Quanto os leads esperaram pela primeira resposta de gente, no periodo e no
+// anterior de mesmo tamanho. So' numeros; ver src/domain/primeiraResposta.ts.
+categorias.get('/:conta{[0-9]+}/resposta', async (c) => {
+  const conta = contaDe(c);
+  const r = await exigir(c, conta);
+  if ('erro' in r) return r.erro;
+  const per = periodoDoPedido(c);
+  if ('erro' in per) return per.erro;
+  const caixaBruta = c.req.query('caixa');
+  const caixa = caixaBruta ? Number(caixaBruta) : null;
+  if (caixa !== null && !Number.isInteger(caixa)) return c.json({ erro: 'caixa_invalida' }, 400);
+
+  const donos = await c.env.DB.prepare('SELECT tenant_id AS id FROM tenant_config WHERE cw_account_id = ?')
+    .bind(conta)
+    .all<{ id: number }>();
+  if (!donos.results.length) return c.json({ cliente: false });
+  const marcas = donos.results.map(() => '?').join(',');
+  const ids = donos.results.map((d) => d.id);
+
+  const inicioAnt = per.since - (per.until - per.since + 1);
+  const { results } = await c.env.DB.prepare(
+    `SELECT lead_em, resposta_em FROM primeiras_respostas
+      WHERE tenant_id IN (${marcas}) AND lead_em >= ? AND lead_em <= ?${caixa === null ? '' : ' AND cw_inbox_id = ?'}
+      LIMIT ${MAX_LEADS_DO_PERIODO}`,
+  )
+    .bind(...ids, inicioAnt, per.until, ...(caixa === null ? [] : [caixa]))
+    .all<LinhaDeResposta>();
+  // Desde quando ha' medicao: periodo anterior pela metade compararia errado.
+  const desde = await c.env.DB.prepare(`SELECT MIN(lead_em) AS em FROM primeiras_respostas WHERE tenant_id IN (${marcas})`)
+    .bind(...ids)
+    .first<{ em: number | null }>();
+
+  const o = { tz: per.tz, agora: Math.floor(Date.now() / 1000) };
+  const folga = Math.min(2 * 86400, (per.until - per.since) / 10);
+  const temAnterior = !!desde?.em && desde.em <= inicioAnt + folga;
+  return c.json({
+    cliente: true,
+    desde: desde?.em ?? null,
+    atual: resumirRespostas(results.filter((l) => l.lead_em >= per.since), o),
+    anterior: temAnterior ? resumirRespostas(results.filter((l) => l.lead_em < per.since), o) : null,
+  });
+});
+
+categorias.get('/:conta{[0-9]+}/origem', async (c) => {
+  const conta = contaDe(c);
+  const r = await exigir(c, conta);
+  if ('erro' in r) return r.erro;
+
+  const per = periodoDoPedido(c);
+  if ('erro' in per) return per.erro;
+  const { since, until, tz } = per;
 
   const donos = await c.env.DB.prepare('SELECT tenant_id AS id FROM tenant_config WHERE cw_account_id = ?')
     .bind(conta)

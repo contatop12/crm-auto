@@ -11,6 +11,7 @@ import { enviarEventoMeta } from '../pipelines/metaCapi';
 import { espelharEtapaNaGeral } from '../pipelines/etapaPlanilha';
 import { telefoneNoTituloDoCard } from '../pipelines/tituloCard';
 import { voltarDoPendente } from '../pipelines/pendente';
+import { medirResposta } from '../pipelines/primeiraResposta';
 import { atribuirEmRodizio } from '../pipelines/rodizio';
 import { alertarContatoDuplicado } from '../pipelines/contatoDuplicado';
 import { abrirRetorno } from '../pipelines/retorno';
@@ -69,6 +70,8 @@ async function processar(msg: QueueMessage, env: Env, payload: string, tentativa
         await telefoneNoTituloDoCard(env, msg.tenantId, payload);
         // lead que respondeu sai de "Pendente"
         await voltarDoPendente(env, msg.tenantId, payload);
+        // quanto o lead esperou por gente (Visao geral). Engole o proprio erro.
+        await medirResposta(env, msg.tenantId, payload);
       }
       // Lead novo sem responsavel: rodizio entre os atendentes da caixa. Engole
       // o proprio erro: a atribuicao abaixo nao pode cair por ele.

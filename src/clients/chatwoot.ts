@@ -2,6 +2,7 @@ import type { Env } from '../env';
 import { exigir } from '../domain/config';
 import type { ConversaDoContato } from '../domain/contatoDuplicado';
 import type { MensagemCw } from '../domain/respostasAutomaticas';
+import type { MensagemMedida } from '../domain/primeiraResposta';
 
 /**
  * Cliente do Chatwoot (fork fazer.ai).
@@ -620,6 +621,18 @@ export class ChatwootClient {
       antes = Math.min(...lote.map((m) => m.id));
     }
     return { mensagens: todas.sort((a, b) => a.id - b.id), completo: false };
+  }
+
+  /**
+   * As primeiras mensagens da conversa (ate' 100), numa chamada so'. `after`
+   * devolve as de id maior em ordem; o comeco basta para medir a primeira resposta.
+   */
+  async primeirasMensagens(acc: number, conversaId: number): Promise<MensagemMedida[]> {
+    const r: { payload?: MensagemMedida[] } = await this.req(
+      'GET',
+      `/api/v1/accounts/${acc}/conversations/${conversaId}/messages?after=0`,
+    );
+    return r.payload ?? [];
   }
 
   /** Nota interna na conversa: so' a equipe ve, nao vai para o WhatsApp. */

@@ -251,6 +251,52 @@ describe('script e sinal', () => {
   });
 });
 
+describe('primeira resposta (relatorios)', () => {
+  // segunda 30/11/2026, 10h de Brasilia
+  const SEG = Date.parse('2026-11-30T13:00:00Z') / 1000;
+  const DIA = Date.parse('2026-11-30T03:00:00Z') / 1000;
+  const periodo = `since=${DIA}&until=${DIA + 86399}`;
+
+  function comRespostas(maisAntiga = DIA - 86400) {
+    const a = ambiente();
+    a.exec(`INSERT INTO tenants (id, slug, nome) VALUES (1, 'p', 'P'), (2, 'o', 'Outro')`);
+    a.exec(`INSERT INTO tenant_config (tenant_id, cw_account_id, cw_board_funil_id, ingest_key) VALUES (1, 5, 9, 'k'), (2, 8, 9, 'k2')`);
+    a.exec(`INSERT INTO primeiras_respostas VALUES
+      (1, 10, 11, ${SEG}, ${SEG + 300}),
+      (1, 11, 12, ${SEG + 60}, ${SEG + 60 + 7200}),
+      (1, 12, 11, NULL, NULL),
+      (1, 13, 11, ${maisAntiga}, ${maisAntiga + 50}),
+      (2, 14, 11, ${SEG}, ${SEG + 1})`);
+    return a;
+  }
+
+  type Corpo = { cliente: boolean; atual: { todos: { leads: number; mediana: number } }; anterior: { todos: { leads: number } } | null };
+  const ler = async (env: Env, q = '') => (await (await pedir(env, 'GET', `/5/resposta?${periodo}${q}`)).json()) as Corpo;
+
+  test('so o cliente da conta, sem a conversa que a equipe abriu, com o periodo anterior', async () => {
+    const r = await ler(comRespostas().env);
+    expect(r.atual.todos).toMatchObject({ leads: 2, mediana: 300 });
+    expect(r.anterior?.todos.leads).toBe(1);
+  });
+
+  test('filtra pela caixa', async () => {
+    expect((await ler(comRespostas().env, '&caixa=12')).atual.todos).toMatchObject({ leads: 1, mediana: 7200 });
+  });
+
+  test('medicao que comecou no meio do periodo anterior nao compara', async () => {
+    const { env } = comRespostas(DIA);
+    expect((await ler(env)).anterior).toBeNull();
+  });
+
+  test('conta fora do CRM, pedido ruim e sem sessao', async () => {
+    expect(await (await pedir(ambiente().env, 'GET', `/5/resposta?${periodo}`)).json()).toEqual({ cliente: false });
+    const { env } = comRespostas();
+    expect((await pedir(env, 'GET', '/5/resposta?since=10&until=5')).status).toBe(400);
+    expect((await pedir(env, 'GET', `/5/resposta?${periodo}&caixa=x`)).status).toBe(400);
+    expect((await pedir(env, 'GET', `/5/resposta?${periodo}`, undefined, {})).status).toBe(401);
+  });
+});
+
 describe('origem dos leads (relatorios)', () => {
   const T0 = Date.parse('2026-11-10T00:00:00Z') / 1000;
   const periodo = `since=${T0}&until=${T0 + 86400 * 5}`;
