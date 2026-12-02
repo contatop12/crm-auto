@@ -71,10 +71,12 @@
     if (!cab) return;
     conferidas[c] = true;
     var base = '/api/v1/accounts/' + c + '/kanban/';
-    fetch(base + 'boards', { headers: cab })
-      .then(function (r) {
-        return r.ok ? r.json() : null;
-      })
+    (window.__p12Rede
+      ? window.__p12Rede.pegar(base + 'boards', cab, 30000)
+      : fetch(base + 'boards', { headers: cab }).then(function (r) {
+          return r.ok ? r.json() : null;
+        })
+    )
       .then(function (resposta) {
         var falta = ordensAGravar(resposta);
         if (!falta) return;

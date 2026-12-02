@@ -26,6 +26,9 @@
   }
 
   var RECARREGAR_MS = 60000;
+  // A contagem custa uma chamada por coluna, em cada aba aberta. Card que entra ou sai da coluna
+  // ja' dispara a recontagem na hora; isto so' cobre o que a tela nao viu.
+  var RECONTAR_MS = 300000;
   var CONFERIR_MS = 20000;
   var RECARREGAR_MENU_MS = 300000;
   var CABECALHOS_DA_SESSAO = ['access-token', 'client', 'uid', 'expiry', 'token-type'];
@@ -589,7 +592,10 @@
     menu.carregando = true;
     menu.carregadoEm = Date.now();
     var conta = estado.conta;
-    chatwoot('/kanban/boards')
+    (window.__p12Rede
+      ? window.__p12Rede.pegar('/api/v1/accounts/' + conta + '/kanban/boards', sessao(), 30000)
+      : chatwoot('/kanban/boards')
+    )
       .then(function (r) {
         if (conta === estado.conta) menu.favoritos = funisFavoritos(r);
       })
@@ -979,6 +985,8 @@
       contagem.reais = {};
       contagem.assinatura = assinatura;
       carregarContagens(rota.quadro);
+    } else if (document.hidden) {
+      // numero novo so' interessa a quem esta' olhando; ao voltar, o visibilitychange chama de novo
     } else if (assinatura !== contagem.assinatura) {
       contagem.assinatura = assinatura;
       clearTimeout(contagem.timer);
@@ -988,7 +996,7 @@
         }),
         1500,
       );
-    } else if (Date.now() - contagem.carregadoEm > RECARREGAR_MS) {
+    } else if (Date.now() - contagem.carregadoEm > RECONTAR_MS) {
       carregarContagens(rota.quadro);
     }
 
@@ -1086,7 +1094,7 @@
     ids.sort(function (x, y) {
       return x - y;
     });
-    if (ids.join(',') !== visao.ids || Date.now() - visao.carregadoEm > RECARREGAR_MS) carregarVisao(ids);
+    if (ids.join(',') !== visao.ids || (!document.hidden && Date.now() - visao.carregadoEm > RECONTAR_MS)) carregarVisao(ids);
 
     cartoes.forEach(function (c) {
       var resumo = visao.quadros[c.id];
@@ -1216,7 +1224,9 @@
     if (!rota) return;
     // Nao depende do CRM nem de haver categorias.
     if (rota.tipo === 'kanban') seguro(aplicarContagens)(rota);
-    if (Date.now() - estado.carregadoEm > RECARREGAR_MS) carregar();
+    if (!estado.carregado || !document.hidden) {
+      if (Date.now() - estado.carregadoEm > RECARREGAR_MS) carregar();
+    }
     if (!estado.carregado) return;
     if (rota.tipo === 'kanban') aplicarKanban();
     else aplicarEtiquetas();
@@ -1236,6 +1246,9 @@
     new MutationObserver(function () {
       if (contaDaUrl(location.pathname)) agendar();
     }).observe(document.body, { childList: true, characterData: true, subtree: true });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) agendar();
+    });
     agendar();
   }
 

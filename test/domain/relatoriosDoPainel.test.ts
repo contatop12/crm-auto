@@ -128,6 +128,45 @@ describe('variacao e numeros-chave', () => {
     expect(k.every((x: any) => x.var == null)).toBe(true);
   });
 
+  const faixa = (leads: number, mediana: number | null, ate15min: number | null, semResposta = 0) => ({ leads, mediana, ate15min, semResposta });
+  const respostas = {
+    cliente: true, desde: 1,
+    atual: { todos: faixa(82, 7200, 0.22), expediente: faixa(41, 1080, 0.41), fora: faixa(41, 83000, 0.02) },
+    anterior: { todos: faixa(60, 9000, 0.2), expediente: faixa(30, 2160, 0.3), fora: faixa(30, 90000, 0) },
+  };
+  const tileResposta = (c: object) => j(R.kpis({ resumo, temCrm: true, comparar: true, ...c })).find((x: any) => x.id === 'resposta');
+
+  test('com a medicao do CRM, a primeira resposta e a mediana no expediente, nao a media do Chatwoot', () => {
+    const k = tileResposta({ respostas });
+    expect(k).toMatchObject({ rotulo: 'Resposta no expediente', valor: '18 min', apoio: '41% em até 15 min · fora dele, 23 h 3 min' });
+    expect(k.var).toMatchObject({ texto: '−50%', bom: true });
+  });
+
+  test('enquanto a medicao carrega nao pisca o numero do Chatwoot', () => {
+    expect(tileResposta({ respostas: 'carregando' })).toMatchObject({ valor: '…', var: null });
+  });
+
+  test('filtro que a medicao nao separa avisa que o numero e da conta toda', () => {
+    expect(tileResposta({ respostas, contaToda: true }).apoio).toMatch(/conta toda/);
+  });
+
+  test('so leads fora do expediente, mais da metade sem resposta, e nenhum lead', () => {
+    const com = (expediente: object, fora: object, todos: object) => tileResposta({ respostas: { ...respostas, anterior: null, atual: { todos, expediente, fora } } });
+    expect(com(faixa(0, null, null), faixa(3, 600, 1), faixa(3, 600, 1))).toMatchObject({ rotulo: 'Resposta fora do expediente', valor: '10 min' });
+    expect(com(faixa(3, null, 0.1, 2), faixa(0, null, null), faixa(3, null, 0.1, 2))).toMatchObject({ valor: 'Sem resposta', apoio: 'mais da metade dos leads' });
+    expect(com(faixa(0, null, null), faixa(0, null, null), faixa(0, null, null))).toMatchObject({ valor: '–', apoio: 'nenhum lead novo no período' });
+  });
+
+  test('medicao que comecou depois do inicio do periodo diz desde quando', () => {
+    const desde = Date.parse('2026-12-02T15:00:00Z') / 1000;
+    expect(tileResposta({ respostas: { ...respostas, desde }, inicio: desde - 20 * 86400, dias: 30 }).apoio).toMatch(/medido desde 02\/12$/);
+  });
+
+  test('cliente sem medicao ainda fica com a media do Chatwoot, dita como ela e', () => {
+    const k = tileResposta({ respostas: { cliente: true, desde: null } });
+    expect(k).toMatchObject({ rotulo: 'Primeira resposta', apoio: 'média do Chatwoot; conta automática, noite e fim de semana' });
+  });
+
   test('conversao do topo ao fim vem do funil reaproveitado', () => {
     const passo = (id: number, name: string, e: number, a: number) => ({ step_id: id, name, color: '#60a5fa', status: 'open', entered_count: e, current_count: a });
     const m = F.montar({ funil: { steps: [passo(1, 'Novo', 100, 10), passo(2, 'Qualificando', 50, 20), { ...passo(3, 'Fechado', 10, 5), status: 'completed' }] }, novos: 100 });

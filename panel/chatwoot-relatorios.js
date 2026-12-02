@@ -303,7 +303,47 @@
     return v;
   }
 
-  /** Os numeros-chave. `c` = { resumo, temCrm, leads, leadsAnt, funil, funilAnt, comparar, series }. */
+  /**
+   * O cartao da primeira resposta. `c.respostas` vem do CRM (rota /resposta): mediana, sem a
+   * mensagem automatica, com o expediente separado. A media do Chatwoot so' aparece em conta
+   * sem essa medicao: ela conta a saudacao automatica e soma noite e fim de semana.
+   */
+  function kpiResposta(c, r, a, chip) {
+    var q = c.respostas;
+    if (q === 'carregando') return { id: 'resposta', rotulo: 'Resposta no expediente', valor: '…', apoio: '', var: null };
+    if (!q || !q.cliente || !q.desde || !q.atual) {
+      return {
+        id: 'resposta', rotulo: 'Primeira resposta', valor: r.avg_first_response_time != null ? dur(r.avg_first_response_time) : '–',
+        apoio: 'média do Chatwoot; conta automática, noite e fim de semana',
+        var: chip(r.avg_first_response_time != null ? num(r.avg_first_response_time) : null, a && a.avg_first_response_time != null ? num(a.avg_first_response_time) : null, true),
+        dica: 'Média corrida do Chatwoot até a primeira mensagem enviada, inclusive a automática.',
+      };
+    }
+    // Periodo so' com noite ou fim de semana: mostra o que ha'.
+    var noExp = q.atual.expediente.leads > 0 || !q.atual.fora.leads;
+    var f = noExp ? q.atual.expediente : q.atual.fora;
+    var antes = q.anterior ? (noExp ? q.anterior.expediente : q.anterior.fora) : null;
+    var apoio;
+    if (!f.leads) apoio = 'nenhum lead novo no período';
+    else if (f.mediana == null) apoio = 'mais da metade dos leads';
+    else {
+      apoio = pct(f.ate15min) + ' em até 15 min';
+      if (noExp && q.atual.fora.mediana != null) apoio += ' · fora dele, ' + dur(q.atual.fora.mediana);
+    }
+    if (c.contaToda) apoio += ' · conta toda';
+    if (c.inicio && q.desde > c.inicio + (c.dias || 1) * 8640) {
+      var d = new Date(q.desde * 1000);
+      apoio += ' · medido desde ' + ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2);
+    }
+    return {
+      id: 'resposta', rotulo: noExp ? 'Resposta no expediente' : 'Resposta fora do expediente',
+      valor: f.mediana != null ? dur(f.mediana) : f.leads ? 'Sem resposta' : '–', apoio: apoio,
+      var: f.mediana != null && antes && antes.mediana != null ? chip(f.mediana, antes.mediana, true) : null,
+      dica: 'Metade dos leads que chegaram de segunda a sexta, das 8h às 18h, recebeu a primeira resposta da equipe em até esse tempo. Mensagem automática não conta.',
+    };
+  }
+
+  /** Os numeros-chave. `c` = { resumo, temCrm, leads, leadsAnt, funil, funilAnt, comparar, series, respostas, contaToda, inicio, dias }. */
   function kpis(c) {
     var r = (c.resumo && c.resumo.atual) || null;
     var a = c.comparar && c.resumo ? c.resumo.anterior : null;
@@ -334,12 +374,7 @@
         id: 'enviadas', rotulo: 'Mensagens enviadas', valor: n(r.outgoing_messages_count), apoio: 'pela equipe e automações',
         var: chip(num(r.outgoing_messages_count), a ? num(a.outgoing_messages_count) : null), serie: c.series && c.series.enviadas,
       });
-      lista.push({
-        id: 'resposta', rotulo: 'Primeira resposta', valor: r.avg_first_response_time != null ? dur(r.avg_first_response_time) : '–',
-        apoio: 'média; conta noite e fim de semana',
-        var: chip(r.avg_first_response_time != null ? num(r.avg_first_response_time) : null, a && a.avg_first_response_time != null ? num(a.avg_first_response_time) : null, true),
-        dica: 'Tempo médio até a primeira resposta da equipe. Inclui horas fora do expediente.',
-      });
+      lista.push(kpiResposta(c, r, a, chip));
     }
     var m = c.funil;
     if (m && m.etapas && m.etapas.length) {
@@ -1206,12 +1241,34 @@
     return { f: f, conta: conta, p: p, ant: ant, dim: dim, A: A, K: K, sufixo: sufixo, chaveDim: chaveDim, rep: rep, qf: qf };
   }
 
+  /**
+   * O funil da tela. Antes de a lista de funis chegar vale o da ultima visita a esta conta:
+   * o relatorio do funil sai junto com o resto, em vez de esperar por ela.
+   */
   function quadro() {
     var boards = pronto(estado.cache['boards:' + estado.conta]);
-    var lista = (boards && boards.boards) || [];
+    var chave = 'p12-rel-quadro-' + estado.conta;
+    if (!boards) return lembrado(chave);
+    var lista = boards.boards || [];
     var f = estado.f;
-    if (f.funil && lista.some(function (b) { return String(b.id) === f.funil; })) return f.funil;
-    return lista.length ? String(lista[0].id) : '';
+    var id = lista.length ? String(lista[0].id) : '';
+    if (f.funil && lista.some(function (b) { return String(b.id) === f.funil; })) id = f.funil;
+    if (id && lembrado(chave) !== id) {
+      try {
+        localStorage.setItem(chave, id);
+      } catch (e) {
+        /* sem localStorage: na proxima visita espera a lista */
+      }
+    }
+    return id;
+  }
+
+  function lembrado(chave) {
+    try {
+      return localStorage.getItem(chave) || '';
+    } catch (e) {
+      return '';
+    }
   }
 
   /** Dispara o que a tela de agora precisa; devolve os blocos. */
@@ -1221,7 +1278,10 @@
     var f = c.f;
     var v = f.visao;
     var d = {};
-    d.boards = obter('boards:' + conta, function () { return cw('/api/v1/accounts/' + conta + '/kanban/boards'); });
+    d.boards = obter('boards:' + conta, function () {
+      var caminho = '/api/v1/accounts/' + conta + '/kanban/boards';
+      return window.__p12Rede ? window.__p12Rede.pegar(caminho, sessao(), 30000) : cw(caminho);
+    });
     d.agentes = obter('agentes:' + conta, function () { return cw('/api/v1/accounts/' + conta + '/agents'); });
     d.caixas = obter('caixas:' + conta, function () { return cw('/api/v1/accounts/' + conta + '/inboxes'); });
     d.etiquetas = obter('etiquetas:' + conta, function () { return cw('/api/v1/accounts/' + conta + '/labels'); });
@@ -1240,19 +1300,25 @@
     d.espera = obter('espera:' + conta, function () {
       var agoraS = Math.floor(Date.now() / 1000);
       var todas = [];
-      function pagina(p) {
-        return cw('/api/v1/accounts/' + conta + '/conversations?status=open&conversation_type=unattended&sort_by=waiting_since_desc&page=' + p).then(function (r) {
-          var lista = (r && r.data && r.data.payload) || [];
-          todas = todas.concat(lista);
-          var ultima = lista[lista.length - 1];
-          var dentro = ultima && (!ultima.waiting_since || agoraS - ultima.waiting_since <= JANELA_ESPERA_S);
-          if (lista.length >= 25 && dentro && p < 8) return pagina(p + 1);
+      // Cada pagina custa ~1 s no Chatwoot: a 1 sozinha (quase sempre basta), depois 2 a 4 e 5 a 8 juntas.
+      function lote(paginas) {
+        return Promise.all(paginas.map(function (p) {
+          return cw('/api/v1/accounts/' + conta + '/conversations?status=open&conversation_type=unattended&sort_by=waiting_since_desc&page=' + p).then(function (r) {
+            return (r && r.data && r.data.payload) || [];
+          });
+        })).then(function (listas) {
+          listas.forEach(function (l) { todas = todas.concat(l); });
+          var fim = listas[listas.length - 1];
+          var ultima = fim[fim.length - 1];
+          var dentro = fim.length >= 25 && (!ultima.waiting_since || agoraS - ultima.waiting_since <= JANELA_ESPERA_S);
+          var proximo = { 1: [2, 3, 4], 4: [5, 6, 7, 8] }[paginas[paginas.length - 1]];
+          if (dentro && proximo) return lote(proximo);
           var e = esperaRecente(todas, agoraS, JANELA_ESPERA_S);
-          e.mais = lista.length >= 25 && !!dentro;
+          e.mais = !!dentro;
           return e;
         });
       }
-      return pagina(1);
+      return lote([1]);
     }, AGORA_MS);
     d.serieConversas = obter('s:conv:' + conta + c.chaveDim + c.sufixo(c.p), function () { return cw(c.rep(c.p, 'conversations_count', 'day')); });
     d.serieRecebidas = obter('s:rec:' + conta + c.chaveDim + c.sufixo(c.p), function () { return cw(c.rep(c.p, 'incoming_messages_count', 'day')); });
@@ -1284,14 +1350,15 @@
 
     var b = quadro();
     if (b) {
-      var funil = function (per) {
+      // Do periodo anterior a tela so' usa entradas e crescimento, como o cartao do funil.
+      var funil = function (per, soComparacao) {
         var q = c.qf(per);
         var F = window.__p12Funil;
         var cfdQ = F && F.consultaDoCfd ? F.consultaDoCfd(q) : null;
         return Promise.all([
           cw(c.K + '/reports/funnel?' + q),
-          cw(c.K + '/reports/stage_durations?' + q).catch(function () { return []; }),
-          cw(c.K + '/reports/aging?' + q + '&page=1').catch(function () { return null; }),
+          soComparacao ? [] : cw(c.K + '/reports/stage_durations?' + q).catch(function () { return []; }),
+          soComparacao ? null : cw(c.K + '/reports/aging?' + q + '&page=1').catch(function () { return null; }),
           cfdQ ? cw(c.K + '/reports/cfd?' + cfdQ).catch(function () { return null; }) : null,
         ]).then(function (r) {
           return { funil: r[0], duracoes: r[1], envelhecimento: r[2], novos: F && F.novosDoCfd && r[3] ? F.novosDoCfd(r[3]) : null };
@@ -1301,7 +1368,7 @@
         return 'funil:' + conta + ':' + b + ':' + f.atendente + ':' + f.caixa + ':' + c.sufixo(per);
       };
       d.funil = obter(chaveF(c.p), function () { return funil(c.p); });
-      if (f.comparar) d.funilAnt = obter(chaveF(c.ant), function () { return funil(c.ant); });
+      if (f.comparar) d.funilAnt = obter(chaveF(c.ant), function () { return funil(c.ant, true); });
     }
 
     var crm = function (per) {
@@ -1311,6 +1378,13 @@
         headers: { Authorization: 'Bearer ' + btoa(JSON.stringify(sessao())) },
       }).then(json);
     };
+    d.respostas = obter('respostas:' + conta + ':' + f.caixa + ':' + c.sufixo(c.p), function () {
+      var base = crmBase();
+      if (!base) return Promise.reject(new Error('sem endereco do CRM'));
+      return fetch(base + '/ingest/categorias/' + conta + '/resposta?' + consulta({ since: c.p.since, until: c.p.until, tz: Math.round(tz), caixa: f.caixa }), {
+        headers: { Authorization: 'Bearer ' + btoa(JSON.stringify(sessao())) },
+      }).then(json);
+    });
     d.origem = obter('origem:' + conta + ':' + c.sufixo(c.p), function () { return crm(c.p); });
     if (f.comparar) d.origemAnt = obter('origem:' + conta + ':' + c.sufixo(c.ant), function () { return crm(c.ant); });
     d.ctx = c;
@@ -1356,6 +1430,7 @@
       leadsAnt: c.f.comparar ? leadsDe(d.origemAnt) : null,
       origemEstado: d.origem.s,
       origemBruta: pronto(d.origem),
+      respostas: pronto(d.respostas) || (d.respostas.s === 'c' ? 'carregando' : null),
     };
     m.temCrm = !!m.leads;
     var serie = function (bloco) {
@@ -1431,7 +1506,7 @@
     { k: 'conversas', r: 'Conversas', t: 'n' },
     { k: 'atendidas', r: 'Atendidas', t: 'n' },
     { k: 'resolvidas', r: 'Resolvidas', t: 'n' },
-    { k: 'primeira', r: '1ª resposta', t: 'dur' },
+    { k: 'primeira', r: '1ª resposta (média)', t: 'dur' },
     { k: 'resposta', r: 'Tempo de resposta', t: 'dur' },
   ];
 
@@ -1547,6 +1622,24 @@
       legenda(series.map(function (x) { return { nome: x.nome, cor: x.cor }; })) + htmlLinhas(m.dias, series));
   }
 
+  function tilesDeResposta(m, r) {
+    var q = m.respostas;
+    var tile = function (rotulo, valor, apoio) {
+      return '<div class="p12r-kpi"><span class="p12r-kpi-r">' + rotulo + '</span><span class="p12r-kpi-v">' + valor + '</span><span class="p12r-kpi-a">' + apoio + '</span></div>';
+    };
+    if (q === 'carregando') return tile('Resposta no expediente', '…', '');
+    if (!q || !q.cliente || !q.desde || !q.atual) {
+      return tile('Primeira resposta', r.avg_first_response_time != null ? dur(r.avg_first_response_time) : '–', 'média do Chatwoot; conta automática, noite e fim de semana');
+    }
+    var faixa = function (rotulo, f) {
+      var valor = f.mediana != null ? dur(f.mediana) : f.leads ? 'Sem resposta' : '–';
+      var apoio = !f.leads ? 'nenhum lead' : f.mediana == null ? 'mais da metade de ' + n(f.leads) + ' leads' : 'metade de ' + n(f.leads) + ' leads · ' + pct(f.ate15min) + ' em até 15 min';
+      return tile(rotulo, valor, apoio);
+    };
+    return faixa('Resposta no expediente', q.atual.expediente) + faixa('Fora do expediente', q.atual.fora) +
+      tile('Leads sem resposta', n(q.atual.todos.semResposta), 'de ' + n(q.atual.todos.leads) + ', nenhuma mensagem da equipe na conversa');
+  }
+
   function vistaAtendimento(d, m) {
     var r = m.resumo && m.resumo.atual;
     var tempos;
@@ -1554,7 +1647,7 @@
     else {
       var resolvidas = num(r.resolutions_count);
       tempos = '<div class="p12r-grid3">' +
-        '<div class="p12r-kpi" title="Inclui noite e fim de semana"><span class="p12r-kpi-r">Primeira resposta</span><span class="p12r-kpi-v">' + (r.avg_first_response_time != null ? dur(r.avg_first_response_time) : '–') + '</span><span class="p12r-kpi-a">média; conta noite e fim de semana</span></div>' +
+        tilesDeResposta(m, r) +
         '<div class="p12r-kpi"><span class="p12r-kpi-r">Tempo entre respostas</span><span class="p12r-kpi-v">' + (r.reply_time != null ? dur(r.reply_time) : '–') + '</span><span class="p12r-kpi-a">média por mensagem respondida</span></div>' +
         (resolvidas ? '<div class="p12r-kpi"><span class="p12r-kpi-r">Resolvidas</span><span class="p12r-kpi-v">' + n(resolvidas) + '</span><span class="p12r-kpi-a">' + (r.avg_resolution_time != null ? 'em ' + dur(r.avg_resolution_time) : '') + '</span></div>' : '') +
         '</div>' + (resolvidas ? '' : '<p class="p12r-nota" style="margin-top:10px">Nenhuma conversa foi marcada como resolvida no período: esta conta acompanha o andamento pelo funil, não pelo status da conversa.</p>');
@@ -1749,7 +1842,7 @@
       lista.push({ id: 'sematendente', nivel: 'info', titulo: 'Ninguém atribui conversas nesta conta', detalhe: n(num(m.agora.open)) + ' abertas, nenhuma com atendente', visao: 'atendentes' });
     }
     var criticos = !m.agora || !m.funil;
-    var kp = kpis({ resumo: m.resumo, temCrm: m.temCrm, leads: m.leads, leadsAnt: m.leadsAnt, funil: m.funil, funilAnt: m.funilAnt, comparar: f.comparar, series: m.s });
+    var kp = kpis({ resumo: m.resumo, temCrm: m.temCrm, leads: m.leads, leadsAnt: m.leadsAnt, funil: m.funil, funilAnt: m.funilAnt, comparar: f.comparar, series: m.s, respostas: m.respostas, contaToda: !!(f.atendente || (!f.caixa && (f.etiqueta || f.time))), inicio: m.ctx.p.since, dias: m.ctx.p.dias });
     var kpisHtml = kp.length ? htmlKpis(kp) : carregando();
     var erros = ['resumo', 'agora'].filter(function (k) { return d[k].s === 'erro' && !pronto(d[k]); });
     var avisoErro = erros.length ? '<div style="margin-bottom:12px">' + htmlVazio('Parte dos números não carregou', 'O Chatwoot não respondeu a tudo. Atualize a página para tentar de novo.') + '</div>' : '';
@@ -2078,7 +2171,7 @@
 
   // Os numeros "de agora" envelhecem: refaz o que e' de agora a cada poucos minutos.
   setInterval(function () {
-    if (!raiz) return;
+    if (!raiz || document.hidden) return;
     Object.keys(estado.cache).forEach(function (k) {
       if (k.indexOf('agora:') === 0 || k.indexOf('espera:') === 0) delete estado.cache[k];
     });
