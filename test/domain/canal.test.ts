@@ -44,3 +44,28 @@ describe('montarCanal do Perfil da Empresa no Google', () => {
     expect(montarCanal({ origem: 'formulario', plataforma: 'gmn' })).toBe('GMN - Formulário');
   });
 });
+
+describe('montarCanal da extensao de mensagem do Google Ads', () => {
+  const EXTENSAO = 'Campanha de Mensagem - Google Ads Mensagem (extensão)';
+
+  test('lead que nasceu da frase do anuncio diz que veio da extensao', () => {
+    expect(montarCanal({ origem: 'mensagem', plataforma: 'google', evento: 'frase_entrada' })).toBe(EXTENSAO);
+  });
+
+  test('mantem "Campanha de Mensagem", que a Pulseboard usa para reconhecer o aviso do CRM', () => {
+    expect(EXTENSAO.toLowerCase()).toContain('campanha de mensagem');
+  });
+
+  test('clique do site continua "Google"', () => {
+    expect(montarCanal({ origem: 'mensagem', plataforma: 'google', evento: 'whatsapp_click' })).toBe(
+      'Campanha de Mensagem - Google',
+    );
+  });
+
+  test('frase do Meta e do perfil nao viram extensao do Google', () => {
+    expect(montarCanal({ origem: 'mensagem', plataforma: 'meta', evento: 'frase_entrada' })).toBe(
+      'Campanha de Mensagem - Meta',
+    );
+    expect(montarCanal({ origem: 'mensagem', plataforma: 'gmn', evento: 'frase_entrada' })).toBe('GMN - Mensagem');
+  });
+});

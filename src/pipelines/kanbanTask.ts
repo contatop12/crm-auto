@@ -237,6 +237,7 @@ export async function avisarLeadNoGrupo(
     origem: detectOrigin(sinais),
     plataforma: detectPlatform(sinais),
     quizVersion: sinais.quizVersion,
+    evento: lead?.evento,
   };
   const canal = montarCanal(entrada);
   const tipo = tipoDoCanal(entrada);

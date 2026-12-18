@@ -136,6 +136,21 @@ describe('avisarLeadNoGrupo', () => {
     expect(enviados[0]!.URL).toBe('https://x.com.br/cortinas');
   });
 
+  // 18/12/2026: os 14 leads da extensao (Locadora e Martinelli) sairam no grupo
+  // como "Campanha de Mensagem - Google", igual ao clique do site.
+  test('lead da extensao de mensagem do Google Ads diz isso no grupo', async () => {
+    const { env, exec, consultar } = cenario();
+    exec(`INSERT INTO leads (tenant_id, protocol, nome, origem, evento, utm_source)
+          VALUES (1, 'PERS-MSG-28', 'Carol Nunes', 'mensagem', 'frase_entrada', 'google')`);
+
+    await avisarLeadNoGrupo(env, 1, task({ custom_attributes: { protocolo: 'PERS-MSG-28' } }));
+
+    const esperado = 'Campanha de Mensagem - Google Ads Mensagem (extensão)';
+    expect(enviados[0]!.Canal).toBe(esperado);
+    expect(consultar<{ canal: string }>('SELECT canal FROM group_notifications WHERE tenant_id = 1')[0]!.canal)
+      .toBe(esperado);
+  });
+
   // Locadora, 23/09/2026: o lead do formulario da LP foi avisado pelo fluxo do
   // formulario, com o endereco e o titulo certos, e de novo pelo CRM dois dias
   // depois, quando a vendedora abriu a conversa. Formulario e quiz tem cada um
